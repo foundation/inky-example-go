@@ -1,0 +1,152 @@
+{#  newsletter.inky.pongo2 — an inky template that is ALSO a real pongo2 #}
+{#  template. #}
+{##}
+{#  Written for CMS integrators shipping inky inside a Jinja2-family #}
+{#  templating engine's CMS (this port uses pongo2, a Django/Jinja2-syntax #}
+{#  Go template library — github.com/flosch/pongo2 — chosen over Go's #}
+{#  standard text/template specifically because its {{ }}/{% %} syntax and #}
+{#  filter pipes are close enough to the reference suite's Twig example that #}
+{#  this file barely has to change, and because it (like Twig) supports #}
+{#  user-registered filters, which the teaching point below depends on; #}
+{#  text/template's pipeline syntax and lack of a Twig-like filter-by-name #}
+{#  registration would have forced a much less direct port): this file mixes #}
+{#  inky's own tags (<layout>, <container>, <raw>, ...) with real pongo2 #}
+{#  syntax ({{ }}, {% %}, filters). There are two valid orders to combine #}
+{#  them — see main.go one level up, which builds both, times them, and #}
+{#  asserts they agree for one recipient. #}
+{##}
+{#  This file lives inside emails/ — the self-contained base_path main.go #}
+{#  passes to inky.Build (see emails/layouts/main.html for the base-root #}
+{#  resolution rule this whole tree follows: every src/href below is #}
+{#  root-relative, with no parent-directory traversal, regardless of which #}
+{#  file references it). #}
+{##}
+{#  ORDER A — pongo2 first, then inky (inky.Build, no Data option). pongo2 #}
+{#  renders the FULL document — substituting every {{ }} and expanding the #}
+{#  {% for %} loop below — before inky ever sees it; inky then only does #}
+{#  component transform, SCSS, and CSS inlining. Simple, always correct, #}
+{#  but costs a full inky build PER RECIPIENT. #}
+{##}
+{#  ORDER B — inky first (the CMS fast path), then pongo2 per recipient. #}
+{#  inky.Build runs ONCE, with no Data option, on this raw file — all pongo2 #}
+{#  syntax passes through untouched (inky's own MiniJinja merge step is #}
+{#  simply skipped when Data isn't passed; see 03-data-merge). That one #}
+{#  build does layout/include resolution, component transform, and CSS #}
+{#  inlining a single time, producing a "shell" that still contains literal #}
+{#  pongo2 syntax — cache THAT instead of re-doing the inky build for every #}
+{#  recipient. pongo2 then renders the cached shell per recipient, which is #}
+{#  far cheaper than a full inky build per recipient. This is the shape a #}
+{#  CMS wants: template content changes rarely, recipients don't. #}
+{##}
+{#  THE <raw> RULE — and here it stops being optional, unlike the #}
+{#  defense-in-depth framing in 03-data-merge's comment. In Order B, the #}
+{#  {% for %} loop below has NOT been expanded yet when inky's HTML5-based #}
+{#  component transform runs over this file. A bare, un-wrapped #}
+{#  {% for %}...{% endfor %} sitting directly inside <table> (outside any #}
+{#  <tr>) is, as far as the HTML5 parser is concerned, stray non-table #}
+{#  text — the spec's foster-parenting rule relocates it OUT of the table #}
+{#  entirely, silently detaching the loop from the rows it's meant to #}
+{#  produce and corrupting the newsletter for every recipient. (Order A #}
+{#  never hits this: by the time inky sees the document, pongo2 has already #}
+{#  expanded the loop into ordinary <tr> tags, which ARE valid table #}
+{#  content and are never foster-parented.) <raw> sidesteps the problem #}
+{#  because inky extracts <raw>...</raw> content BEFORE html5ever parses #}
+{#  anything at all, replacing it with an HTML COMMENT placeholder — #}
+{#  comments, unlike bare text, are legal directly inside <table>, so the #}
+{#  placeholder survives parsing exactly where it was, and the real #}
+{#  (untouched) content is spliced back in afterward. One thing NOT to draw #}
+{#  from this: <raw> content is re-injected before CSS inlining runs, so it #}
+{#  is NOT invisible to the inliner. The product rows below carry explicit #}
+{#  style="" attributes for a different reason — THIS example builds with #}
+{#  InlineCSS: false (see the CSS INLINING CONSTRAINT section below), so #}
+{#  no per-tag styles are inlined for anything in this document, and the #}
+{#  rows have to style themselves. #}
+{##}
+{#  TWO MORE REAL QUIRKS THIS EXAMPLE HAD TO WORK AROUND, found empirically #}
+{#  while building it — all worth knowing if you hit unexplained diffs #}
+{#  between your own Order A/B outputs: #}
+{##}
+{#  1. {%- for product in products -%} / {%- endfor -%} use pongo2's explicit #}
+{#     whitespace-control dashes (same syntax as Twig/Jinja2), and the loop #}
+{#     body is written densely (no stray blank lines). Without the dashes, #}
+{#     indentation written around those two tags leaks into the loop body's #}
+{#     own leading/trailing text once pongo2 expands it, and — because #}
+{#     Order A normalizes whitespace AFTER pongo2 has expanded the loop into #}
+{#     3 rows, while Order B normalizes the ONE-row shell BEFORE pongo2 ever #}
+{#     duplicates it — that leakage isn't cleaned up the same way in both #}
+{#     orders. The dashes make the loop body's own whitespace fully explicit #}
+{#     instead of relying on default trimming heuristics. #}
+{##}
+{#  2. Even with that, inky's pipeline-level cleanup (break_long_lines / #}
+{#     collapse_closing_tags in inky-core's pipeline.rs) inserts or folds #}
+{#     newlines around every <table>/<tbody>/<tr>/<td>/<th> tag it finds, #}
+{#     unconditionally, in whatever document is in front of it at the moment #}
+{#     it runs. Order A runs that cleanup on the FULLY-EXPANDED 3-row #}
+{#     document; Order B runs it ONCE on the 1-row shell, and pongo2's later #}
+{#     per-recipient duplication has no further inky pass to reconcile the #}
+{#     seams between copies. The visible symptom is a whitespace-only #}
+{#     difference in the padding directly between table tags at row #}
+{#     boundaries — never in the rows' actual content. main.go's equality #}
+{#     check normalizes exactly that (and only that) before comparing — see #}
+{#     the comment there for why that's principled and not a cop-out. #}
+{##}
+{#  CSS INLINING CONSTRAINT — both builds (Order A and Order B) must use #}
+{#  InlineCSS: false. CSS inlining runs a separate HTML5 parse over inky's #}
+{#  component-transform output. At shell-build time (Order B), the <raw>- #}
+{#  wrapped loop remains literal {% for %}/{% endfor %} text sitting beside a #}
+{#  <tr> inside <tbody>. That second parse's foster-parenting rules relocate #}
+{#  bare template text out of the table, the same failure mode that <raw> #}
+{#  prevents during the first parse. Setting InlineCSS: false sidesteps the #}
+{#  second parse entirely, keeping both orders byte-comparable (FrameworkCSS #}
+{#  still ships the compiled theme as a <style> block). See main.go's comment #}
+{#  for the full detail. This constraint does not apply to templates that #}
+{#  merge all data before inky runs (see 09-transactional, which uses #}
+{#  InlineCSS: true). #}
+{##}
+{#  ESCAPING — pongo2 autoescapes HTML by default (unlike Twig, which #}
+{#  defaults to autoescape on too, but was explicitly configured off in the #}
+{#  reference suite's run.php). This port calls pongo2.SetAutoescape(false) #}
+{#  once, in main.go's init path, for the same reason the PHP version passed #}
+{#  ['autoescape' => false] to its Twig Environment: this is trusted, #}
+{#  already-authored template content, not user input, and matching inky's #}
+{#  own Data merge (MiniJinja, which never escapes) keeps the two orders' #}
+{#  escaping policy identical to each other — only the ORDER of pongo2 vs. #}
+{#  inky differs between them, not what either one does to the text. #}
+{##}
+{#  Inky's OWN Data option (see 03-data-merge, 09-transactional) speaks a #}
+{#  MiniJinja dialect that is syntax-compatible with pongo2/Twig for the #}
+{#  simple cases used here — {{ var }}, {% if %}, {% for %} mean the same #}
+{#  thing to all three engines. Reach for Data alone when a template only #}
+{#  needs that. Reach for a real templating engine, as here, when you need #}
+{#  something a CMS's own engine already provides that Data can't: filters, #}
+{#  functions, macros, template inheritance. The loyalty_badge filter below #}
+{#  (registered in Go, in main.go, via pongo2.RegisterFilter) is a genuinely #}
+{#  pongo2-only feature — inky's Data merge has no mechanism for #}
+{#  user-registered filters at all. #}
+<layout src="layouts/main.html" title="This week at Northwind Coffee">
+<link rel="stylesheet" href="themes/northwind.scss">
+<container>
+  <row>
+    <column lg="12">
+      <h1>Hey {{ subscriber.first_name }}, here's what's roasting</h1>
+      <p>{{ subscriber.tier|loyalty_badge }} members get first pick of this
+      week's small-batch arrivals before we open the list to everyone
+      else.</p>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+        <tr>
+          <th align="left">New arrival</th>
+          <th align="right">Price</th>
+        </tr>
+<raw>
+{%- for product in products -%}
+<tr>
+<td style="padding:8px 0;">{{ product.name|upper }}</td>
+<td align="right" style="padding:8px 0;">${{ product.price }}</td>
+</tr>
+{%- endfor -%}
+</raw>
+</table>
+      <button href="{{ shop_url }}">Shop this week's arrivals</button>
+    </column>
+  </row>
+</container>
