@@ -98,10 +98,11 @@
 {#  bare template text out of the table, the same failure mode that <raw> #}
 {#  prevents during the first parse. Setting InlineCSS: false sidesteps the #}
 {#  second parse entirely, keeping both orders byte-comparable (FrameworkCSS #}
-{#  still ships the compiled theme as a <style> block). See main.go's comment #}
-{#  for the full detail. This constraint does not apply to templates that #}
-{#  merge all data before inky runs (see 09-transactional, which uses #}
-{#  InlineCSS: true). #}
+{#  still ships the compiled theme as a <style> block). This CSS INLINING #}
+{#  CONSTRAINT section (above) is the authoritative statement of why; #}
+{#  main.go's build calls simply apply it. This constraint does not apply #}
+{#  to templates that merge all data before inky runs (see 09-transactional, #}
+{#  which uses InlineCSS: true). #}
 {##}
 {#  ESCAPING — pongo2 autoescapes HTML by default (unlike Twig, which #}
 {#  defaults to autoescape on too, but was explicitly configured off in the #}
